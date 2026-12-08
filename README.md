@@ -1,5 +1,13 @@
-# zoning-gso
+# A Paralegal Adventure Into Causality
 
-### Working towards causal modeling of the effect of community opposition on (re)zoning requests.
+**Question:** To what extent, in Greensboro, does the opposition of local residents affect the recommendations of the city's Zoning Commission?
 
-Hello!
+## Data
+- Beginning with 24 Zoning Commission cases from 2026: agendas, minutes, and staff reports. 
+
+## Working DAG
+
+    [Opposition]
+
+
+* See my [LinkedIn](https://www.linkedin.com/in/evan-dibona-ab9797447/) for the posts about this project. 
