@@ -11,3 +11,23 @@
 
 
 * See my [LinkedIn](https://www.linkedin.com/in/evan-dibona-ab9797447/) for the posts about this project. 
+
+
+
+
+--- 
+
+Docs-Check needs to be turned into docs-loader
+
+format:
+catalog = {
+  "Z2601001": {
+    "dashed":   "Z-26-01-001",
+    "year":     2026,
+    "month":    1,
+    "case":     1,
+    "agendas":  [],
+    "minutes":  [],
+    "reports":  []
+  }
+}
