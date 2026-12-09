@@ -4,6 +4,7 @@ import calendar
 import json
 
 # Go through each folder -- agendas, minutes, and reports -- running an inventory and building a manifest.
+cwd = os.getcwd()
 os.chdir(os.path.expanduser( '~/data/first24' ))
 
 cases = {}
@@ -30,7 +31,6 @@ for case in cases:
 
     cases[case]['agendas'] = glob.glob( "agendas/" + id_str )
 
-
 #### MINUTES
 for case in cases:
     month = str( cases[case]['month'] ).zfill(2)
@@ -41,16 +41,31 @@ for case in cases:
     if len( cases[case]['minutes'] ) == 0: 
         cases[case]['minutes'] = glob.glob( f"minutes/*{year + month}*" )
 
-
 #### REPORTS
 for case in cases:
     fnames = glob.glob(f"reports/{case}*")
     cases[case]['reports'] = fnames
 
 ## Accounting for documents. Multi-column.
-present = "❌"
-present = "✅"
+def present( ary ):
+    els = len( ary )
+    if   els == 0:
+        return '❌'
+    elif els == 1:
+        return '✅'
+    elif els  > 1:
+        return els
+
+for case in cases: 
+    print( "\t", cases[case]['dashed'], 
+          present( cases[case]['agendas'] ), 
+          present( cases[case]['minutes'] ), 
+          present( cases[case]['reports'] ) )
 
 ## Export the manifest.
 
-print( json.dumps( cases, indent = 2 ) )
+os.chdir( cwd )
+with open( "manifest.json", "w") as m:
+    json.dump( cases, m, indent = 2 )
+
+print( "Manifest saved at: " + cwd + "manifest.json" )
