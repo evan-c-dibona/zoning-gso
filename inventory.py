@@ -68,4 +68,4 @@ os.chdir( cwd )
 with open( "manifest.json", "w") as m:
     json.dump( cases, m, indent = 2 )
 
-print( "Manifest saved at: " + cwd + "manifest.json" )
+print( "Manifest saved at: " + cwd + "/manifest.json" )
