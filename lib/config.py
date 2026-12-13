@@ -3,5 +3,5 @@
 from pathlib import Path
 
 class Config:
-    project = Path(__file__).resolve().parent.parent
-    data = Path("~/data/small-test").expanduser().resolve()
+    project =   str( Path(__file__).resolve().parent.parent             )
+    data =      str( Path("~/data/small-test").expanduser().resolve()   )
