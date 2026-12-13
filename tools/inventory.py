@@ -5,6 +5,7 @@ import sys
 import json
 import fitz
 import re
+from lib import helpers
 
 def register( sub ):
     p = sub.add_parser("inventory",
@@ -19,36 +20,62 @@ def minutes_files():
         mlist.append( str(mf) )
     return mlist
 
-def get_lines( doc_str ): # factor as much of this out as possible to a lib.
-    lines = []
-    with fitz.open( doc_str ) as mpdf:
-        for page in mpdf:
-            txt = page.get_text()
-            print( ">>>", lines )
-            lines.extend( txt.split('\n')[3:] )
-    return lines
-
-def locate_split_terms( variants ):
-    match_count = [ 0 ] * len( variants )
-    for mdoc in minutes_files():
-        lines = get_lines(mdoc)
-        line_no = 0
-        for line in lines:
-            line_no += 1
-            for variant_no, variant in enumerate( variants ):
-                case_match = variant.findall( line )
-                match_count[ variant_no ] += len( case_match )
-            if sum(match_count) != ( 4 * match_count[3] ):
-                print( Path( mdoc ).name, line_no, match_count, "\n  " + line )
-                match_count = [ 0, 0, 0, 0 ]
-    print(match_count)
-    return 0
-
-def run( args ):
-    locate_split_terms([
+def case_nos_found( tl, bl ):
+    patterns = [
         re.compile( r"\bZ-(?=\d|$)" ),
         re.compile( r"Z-\d{2}\b" ),
         re.compile( r"Z-\d{2}-\d{2}" ),
         re.compile( r"Z-\d{2}-\d{2}-\d{3}\b" )
-    ])
+    ]
+
+    match_count = [ len( variant.findall( tl ) ) for variant in patterns ]
+    if sum( match_count ) != (len( patterns ) * match_count[-1]):
+        tl = tl + bl[:10]
+
+    return patterns[3].findall(tl)
+
+def id_heading( text ):
+    # Turn this into an object with methods. It contains the improvised DOM
+    # primary headings appear to be in all caps with colons at the end. 
+    known_headings = [
+        r"ACKNOWLEDGEMENT OF ABSENCES",
+        r"APPROVAL OF MEETING MINUTES",
+        r"Motion",
+        r"WITHDRAWALS OR CONTINUANCE",
+        r"PUBLIC HEARINGS",
+        r"EXPEDITED AGENDA",
+        r"REGULAR AGENDA",
+        r"Commission Motion", 
+        r"COMMISSION MOTION", 
+
+    ]
+    for known_heading in known_headings:
+        found_heading = re.compile( known_heading ).search( text ) 
+        if found_heading:
+            return found_heading
+    return ""
+
+def structure( text ):
+    return ""
+
+def run( args ):
+    case_refs = {}
+    state = {
+        'current heading': ""
+    }
+
+    top_line = ""
+    bot_line = ""
+    for filename, line_no, text in helpers.iter_pdf_lines( minutes_files(), 3 ):
+        top_line = bot_line
+        bot_line = text
+        case_nos = case_nos_found( top_line, bot_line )
+
+        # In this file I should really just be grabbing the case numbers and learning which of them
+        # are addressed to their conclusion. 
+
+        # In the other file I want to get the outcome. 
+
+        print( id_heading( text )
+
     return 0 
