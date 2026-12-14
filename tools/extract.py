@@ -7,6 +7,25 @@ import fitz
 import re
 from lib import helpers
 
+class Patterns:
+    z_variants = [
+        re.compile( r"\bZ-(?=\d|$)" ),
+        re.compile( r"Z-\d{2}\b" ),
+        re.compile( r"Z-\d{2}-\d{2}" ),
+        re.compile( r"Z-\d{2}-\d{2}-\d{3}\b" )
+    ]
+    zoning_case   = re.compile( r"Z-\d{2}-\d{2}-\d{3}\b",         re.IGNORECASE )
+    planning_case = re.compile( r"\bPL\(P\)\s*(\d{2})-(\d{2})\b", re.IGNORECASE )
+    zr            = re.compile( r"zoning request", re.IGNORECASE )
+    vote_axn      = re.compile( r"the commission vote", re.IGNORECASE )
+    regarding     = re.compile( r"regarding item", re.IGNORECASE )
+
+#class State:
+    # each of these functions become methods. 
+    # Update state according to several rules. 
+    # Look at what I've put in run right now too. 
+
+
 def register( sub ):
     p = sub.add_parser("extract",
                        help = "Getting the data I need.",
@@ -21,25 +40,21 @@ def minutes_files():
     return mlist
 
 def case_nos_found( tl, bl ):
-    patterns = [
-        re.compile( r"\bZ-(?=\d|$)" ),
-        re.compile( r"Z-\d{2}\b" ),
-        re.compile( r"Z-\d{2}-\d{2}" ),
-        re.compile( r"Z-\d{2}-\d{2}-\d{3}\b" )
-    ]
-
-    match_count = [ len( variant.findall( tl ) ) for variant in patterns ]
-    if sum( match_count ) != (len( patterns ) * match_count[-1]):
+    match_count = [ len( variant.findall( tl ) ) for variant in Patterns.z_variants ]
+    if sum( match_count ) != (len( Patterns.z_variants ) * match_count[-1]):
         tl = tl + bl[:10]
 
     return patterns[3].findall(tl)
 
 def zoning_hearing_open( line ):
-    patterns = [
-        re.compile( r"Z-\d{2}-\d{2}-\d{3}\b", re.IGNORECASE )      # Zoning case number. 
-        re.compile( r"\bPL\(P\)\s*(\d{2})-(\d{2})\b", re.IGNORECASE )           # Planning case number
-    ]
-
+    zoning_match =   Patterns.zoning_case.search( line )
+    planning_match = Patterns.planning_case.search( line )
+    zr_match =       Patterns.zr.search( line )
+    if zr_match:
+        if zoning_match and planning_match:
+            return True 
+        if zoning_match:
+            return True
     return False
 
 def id_heading( text ):
@@ -69,17 +84,33 @@ def structure( text ):
 def run( args ):
     case_refs = {}
     state = {
-        'current heading': ""
+        'context': "",
+        'case': "",
     }
 
-    top_line = ""
-    bot_line = ""
-    for filename, line_no, text in helpers.iter_pdf_lines( minutes_files(), 3 ):
-        top_line = bot_line
-        bot_line = text
+    for filename, line_no, text, lines in helpers.iter_pdf_lines( minutes_files(), 3 ):
 
         if zoning_hearing_open( text ):
-            print( zoning_hearing_open( text ) )
+            state['case'] = Patterns.zoning_case.search( text ).group() 
+            state['context'] = 'zoning hearing'
+            print( "##", state['case'] )
+
+        if Patterns.regarding.search( text ) and Patterns.zoning_case.search( text ):
+            state['hearing'] = Patterns.zoning_case.search( text ).group()
+            print( "##", state['case'] )
+
+        # The two if-statements above must be condensed into a single method for the state machine. 
+        # for the purpose of matching on current zoning hearing case number
+        # Now I just need to have a state value for each case so that only the last reference to voting sticks. 
+
+        
+        axn_match = Patterns.vote_axn.search( text )
+        if axn_match:
+                vote_match = re.compile(r"(\d+)\s*-\s*(\d+)").search( text )
+                print( "  >", state['case'], 
+                      vote_match.group(1),
+                      vote_match.group(2)
+                )
 
 
     return 0 

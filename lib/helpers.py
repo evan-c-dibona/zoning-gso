@@ -4,9 +4,9 @@ import fitz
 
 def iter_pdf_lines( paths, skip ):
     for path in paths:
-        line_no = 0
         with fitz.open( path ) as doc:
+            lines = []
             for page in doc:
-                for text in page.get_text().split('\n')[skip:]:
-                    line_no += 1
-                    yield Path( path ).name, line_no, text
+                lines.extend( page.get_text().split('\n')[skip:] )
+            for line_no, line in enumerate( lines ):
+                yield Path( path ).name, line_no, line, lines
