@@ -3,6 +3,7 @@
 from pathlib import Path
 import fitz
 import re
+from lib.config import Config
 
 def find_vote(): 
   return ( 4, 4 )
@@ -11,16 +12,9 @@ extractors = {
   "vote":     find_vote,
 }
 
-def match_broken_case_nos( tl, bl ):
-    match_count = [ len( variant.findall( tl ) ) for variant in Patterns.z_variants ]
-    if sum( match_count ) != (len( Patterns.z_variants ) * match_count[-1]):
-        tl = tl + bl[:10]
-
-    return Patterns.z_variants[3].findall(tl)
-
 
 def pdfs( mdir ):
-  paths = Path( mdir ).glob( '*.pdf' )
+  paths = sorted( Path( mdir ).glob( '*.pdf' ) )
   pdfs = [ str(p) for p in paths ]
   return pdfs
 
@@ -32,28 +26,140 @@ class Docs:
     self.minutes = pdfs( minutes ) if minutes is not None else []
     self.reports = pdfs( reports ) if reports is not None else []
 
+    self.cur_case = ""
+    self.cur_heading = ""
+    self.context = ""
+    self.ary = []
+
     self.patterns = {
-        'zcase_variants': [
-            re.compile( r"\bZ-(?=\d|$)" ),
-            re.compile( r"Z-\d{2}\b" ),
-            re.compile( r"Z-\d{2}-\d{2}" ),
-            re.compile( r"Z-\d{2}-\d{2}-\d{3}\b" )
-        ],
-        'zoning_case':    re.compile( r"Z-\d{2}-\d{2}-\d{3}\b",         re.IGNORECASE ),
-        'planning_case':  re.compile( r"\bPL\(P\)\s*(\d{2})-(\d{2})\b", re.IGNORECASE ),
-        'zr':             re.compile( r"zoning request", re.IGNORECASE ),
-        'vote_axn':       re.compile( r"the commission vote", re.IGNORECASE ),
-        'regarding':      re.compile( r"regarding item", re.IGNORECASE ),
+      'z_variants': [
+        re.compile( r"\bZ-(?=\d|$)" ),
+        re.compile( r"Z-\d{2}\b" ),
+        re.compile( r"Z-\d{2}-\d{2}" ),
+        re.compile( r"Z-\d{2}-\d{2}-\d{3}\b" )
+      ],
+      'zoning_case':    re.compile( r"Z-\d{2}-\d{2}-\d{3}\b",         re.IGNORECASE ),
+      'planning_case':  re.compile( r"\bPL\(P\)\s*(\d{2})-(\d{2})\b", re.IGNORECASE ),
+      'zr':             re.compile( r"zoning request", re.IGNORECASE ),
+      'vote_axn':       re.compile( r"the commission vote", re.IGNORECASE ),
+      'regarding':      re.compile( r"regarding item", re.IGNORECASE ),
+      'paren':          re.compile( r"\([^)]*\)" ),
+      'punct':          re.compile( r"[^\w\s]" ),
     }
 
-
-def iter_pdf_lines( paths, skip ):
+  def _iter_lines( self, paths, skip ):
     for path in paths:
-        with fitz.open( path ) as doc:
-            lines = []
-            for page in doc:
-                lines.extend( page.get_text().split('\n')[skip:] )
-            for line_no, line in enumerate( lines ):
-                yield Path( path ).name, line_no, line, lines
+      with fitz.open( path ) as doc:
+        lines = []
+        for page in doc:
+          lines.extend( page.get_text().split('\n')[skip:] )
+        for line_no, line in enumerate( lines ):
+          yield Path( path ).name, line_no, line, lines
 
-# def run, subfunction for parse_minutes
+  def _found_case_nos( self, line_no, lines ):
+    tl = lines[line_no]
+    bl = lines[line_no + 1] if ( len(lines)-1 > line_no ) else ""
+
+    match_count = [ 
+      len( variant.findall( tl ) ) for variant in self.patterns['z_variants']
+    ]
+    if sum( match_count ) != \
+      (len( self.patterns['z_variants'] ) * match_count[-1]):
+      tl = tl + bl[:10]
+
+    return self.patterns['z_variants'][3].findall(tl)
+
+  def _incr_mentions( self, table, cases ):
+    for case_no in cases:
+      if case_no in table:
+        if 'mentions' in table[case_no]:
+          table[case_no]['mentions'] += 1
+        else:
+          table[case_no]['mentions'] = 1
+    return table
+  
+  def _add_row_if( self, table, case_nos ):
+    if case_nos:
+      for case_no in case_nos:
+        table.setdefault( case_no, {} )
+    return table
+
+  def _zoning_hearing_open( self, line ):
+    zoning_match =   self.patterns['zoning_case'].search( line )
+    planning_match = self.patterns['planning_case'].search( line )
+    zr_match =       self.patterns['zr'].search( line )
+    if zr_match:
+      if zoning_match and planning_match:
+        return True 
+      if zoning_match:
+        return True
+    return False
+
+  def _update_heading( self, text ):
+    for term in Config.headings:
+      if term.lower() in text.lower():
+        if len(term) <= len(text) < len(term) * 2:
+          if text[:2].lower() != text[:2]:
+            s = self.patterns['paren'].sub( "", text )
+            s = self.patterns['punct'].sub( "", s )
+            self.cur_heading = s.strip()
+
+  def _update_case( self, text, found_cases ):
+    if self._zoning_hearing_open( text ):
+      self.cur_case = self.patterns['zoning_case'].search( text ).group() 
+
+    if self.patterns['regarding'].search( text ) and self.patterns['zoning_case'].search( text ):
+      self.cur_case = self.patterns['zoning_case'].search( text ).group()
+
+    self._update_heading( text )
+
+    return None
+  
+
+  def _get_vote( self, table, line_no, text, lines ):
+    axn_match = self.patterns['vote_axn'].search( text )
+    if axn_match and self.cur_case:
+      vote_match = re.compile(r"(\d+)\s*-\s*(\d+)").search( text )
+      yays = int( vote_match.group(1) )
+      nays = int( vote_match.group(2) )
+      table[ self.cur_case ]['vote'] = (
+        yays, nays, yays/(yays + nays)
+      )
+      spread = "".join( lines[line_no-20:line_no] )
+      top  = spread.find(self.cur_case)
+      if top > -1:
+        spread = spread[top:]
+      if ('zoning' in spread) and ('annex' not in spread):
+        self.cur_case = ""
+    return table
+
+  def scrape( self ):
+    table = {}
+    for filename, line_no, text, lines in self._iter_lines( self.minutes, 3 ):
+      found_cases = self._found_case_nos( line_no, lines )
+      table = self._add_row_if( table, found_cases )
+      self._update_case( text, found_cases )
+
+      if "opposition" in self.cur_heading.lower():
+        # extract out into a fxn, later
+        # also figure out a better way to use ary
+        # I need a dedicated place for opposition in the table. 
+        # The return is great, now I need to figure out a way to
+        # record these lines and/or process the names as we go.
+        tup = (self.cur_case, self.cur_heading)
+        if tup not in self.ary:
+          self.ary.append( tup )
+
+      if ('mentions' in self.fields) and found_cases:
+        table = self._incr_mentions( table, found_cases )
+      if "vote" in self.fields:
+        table = self._get_vote( table, line_no, text, lines )
+
+      """
+      "not in opposition but rather it listed some concerns"
+      "In Opposition of:" <-- strong anchor
+
+      "In Opposition of:" or "Opposition"
+      """
+    return table
+
