@@ -1,9 +1,11 @@
 # lib/docs.py
 
+from lib.config import Config
 from pathlib import Path
 import fitz
+import json
+from nltk.tokenize import sent_tokenize
 import re
-from lib.config import Config
 
 def find_vote(): 
   return ( 4, 4 )
@@ -29,6 +31,8 @@ class Docs:
     self.cur_case = ""
     self.cur_heading = ""
     self.context = ""
+    self.meeting_opening = ""
+    self.staff_speakers = []
     self.ary = []
 
     self.patterns = {
@@ -115,6 +119,10 @@ class Docs:
 
     return None
   
+  def _get_staff_names( self, text ):
+    for i, s in enumerate( sent_tokenize( text ) ):
+      print( i, len(s), s[:8] + '...' )
+    return []
 
   def _get_vote( self, table, line_no, text, lines ):
     axn_match = self.patterns['vote_axn'].search( text )
@@ -140,12 +148,9 @@ class Docs:
       table = self._add_row_if( table, found_cases )
       self._update_case( text, found_cases )
 
+      if not self.cur_heading:    # Opening of the Meeting
+        self.meeting_opening = self.meeting_opening + text
       if "opposition" in self.cur_heading.lower():
-        # extract out into a fxn, later
-        # also figure out a better way to use ary
-        # I need a dedicated place for opposition in the table. 
-        # The return is great, now I need to figure out a way to
-        # record these lines and/or process the names as we go.
         tup = (self.cur_case, self.cur_heading)
         if tup not in self.ary:
           self.ary.append( tup )
@@ -155,11 +160,13 @@ class Docs:
       if "vote" in self.fields:
         table = self._get_vote( table, line_no, text, lines )
 
-      """
-      "not in opposition but rather it listed some concerns"
-      "In Opposition of:" <-- strong anchor
+      if line_no == (len(lines)-1):
+        # Housekeeping at the end of the file.
+        print( json.dumps( self._get_staff_names(self.meeting_opening) ) )
 
-      "In Opposition of:" or "Opposition"
-      """
+        self.cur_heading = ""
+        self.staff_speakers = []
+        self.meeting_opening = ""
+
     return table
 

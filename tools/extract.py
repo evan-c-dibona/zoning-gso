@@ -39,7 +39,7 @@ def run( args ):
     )
 
     table = docs.scrape()
-    print( json.dumps( docs.ary, indent = 2 ) )
+#    print( json.dumps( docs.ary, indent = 2 ) )
 #    print( json.dumps( table, indent = 2 ) )
 
     #######################
