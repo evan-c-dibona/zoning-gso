@@ -1,11 +1,11 @@
 # tools/extract.py
-from pathlib import Path
 from lib.config import Config
-import sys
+from lib.docs import Docs 
+from pathlib import Path
 import json
 import fitz
+import sys
 import re
-from lib.docs import Docs 
 
 def register( sub ):
     p = sub.add_parser("extract",

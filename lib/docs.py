@@ -1,11 +1,21 @@
 # lib/docs.py
 
+from nltk.tokenize import sent_tokenize
+from dataclasses import dataclass
 from lib.config import Config
 from pathlib import Path
 import fitz
 import json
-from nltk.tokenize import sent_tokenize
 import re
+
+@dataclass
+class Person:
+  first =  ""
+  last =   ""
+  title =  ""
+  prefix = ""
+  job =    ""
+
 
 def find_vote(): 
   return ( 4, 4 )
@@ -118,10 +128,35 @@ class Docs:
     self._update_heading( text )
 
     return None
-  
+
   def _get_staff_names( self, text ):
-    for i, s in enumerate( sent_tokenize( text ) ):
-      print( i, len(s), s[:8] + '...' )
+    def sep_names( text ):
+      sep = re.compile( r"\s*(?:,|;|\band\b)\s*" )
+      names = sep.split( text )
+      for i, name in enumerate(names):
+        names[i] = name.strip()
+      return names
+    def list_staff( text ):
+      sepd_names = []
+      for i, s in enumerate( sent_tokenize( text ) ):
+        if ("ommission members present were" in s):
+          s = s.split("ommission members present were")[1]
+          sepd_names.extend( sep_names(s) )
+        if ("resent for City staff") in s:
+          s = s.replace( 'Present for City staff were', '' )
+          sepd_names.extend( sep_names(s) )
+      return sepd_names
+    # Need a specialized function for matching  these titles
+    for s in list_staff( text ):
+      if "Vice Chair" in s:
+        vc = Person( 
+          title = s.split()[0],
+          first = s.split()[1],
+          last = s.split()[2] )
+        print( vc )
+      elif "Chair" in s:
+        print( "Chair".ljust(12), s )
+
     return []
 
   def _get_vote( self, table, line_no, text, lines ):
