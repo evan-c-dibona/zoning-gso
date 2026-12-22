@@ -35,12 +35,11 @@ def run( args ):
 
     docs = Docs( 
       minutes = Config.data + '/minutes', 
-      fields = [ 'mentions', 'vote' ]
+      fields = [ 'mentions', 'vote', 'opponents' ]
     )
 
     table = docs.scrape()
-#    print( json.dumps( docs.ary, indent = 2 ) )
-#    print( json.dumps( table, indent = 2 ) )
+    # print( json.dumps( table, indent = 2 ) )
 
     #######################
     """ old code: 

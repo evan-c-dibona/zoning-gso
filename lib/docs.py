@@ -1,31 +1,28 @@
 # lib/docs.py
 
 from nltk.tokenize import sent_tokenize
+from nltk.tokenize import word_tokenize
 from dataclasses import dataclass
+from dataclasses import asdict
 from lib.config import Config
+from nltk.tag import pos_tag
 from pathlib import Path
+import calendar
 import fitz
 import json
 import re
 
 @dataclass
 class Person:
-  first =  ""
-  last =   ""
-  title =  ""
-  prefix = ""
-  job =    ""
-
-
-def find_vote(): 
-  return ( 4, 4 )
-
-extractors = {
-  "vote":     find_vote,
-}
-
+  first:  str = ""
+  last:   str = ""
+  title:  str = ""
+  prefix: str = ""
+  job:    str = ""
 
 def pdfs( mdir ):
+  # Minutes needs a fx'n to process and sort the filenames. 
+  # The names must be stripped of excess text, sorted by the date,
   paths = sorted( Path( mdir ).glob( '*.pdf' ) )
   pdfs = [ str(p) for p in paths ]
   return pdfs
@@ -35,15 +32,17 @@ class Docs:
     fields = None ):
     self.fields = fields if fields is not None else []
     self.agendas = pdfs( agendas ) if agendas is not None else []
-    self.minutes = pdfs( minutes ) if minutes is not None else []
+    self.minutes = pdfs( minutes ) if minutes is not None else [] 
     self.reports = pdfs( reports ) if reports is not None else []
 
     self.cur_case = ""
     self.cur_heading = ""
     self.context = ""
     self.meeting_opening = ""
+    # These bits of state need to be abstracted to account for
+    # other document schemes being folded in. 
+    self.opposition_text = ""
     self.staff_speakers = []
-    self.ary = []
 
     self.patterns = {
       'z_variants': [
@@ -129,35 +128,113 @@ class Docs:
 
     return None
 
+  def _get_names( self, text, not_these = [] ):
+    names = []
+    tokens = word_tokenize( text )
+    tagged = pos_tag( tokens )
+    name = []
+    is_name = False
+    for t in tagged:
+      pos = t[1]
+      w = t[0]
+      if ('NNP' in pos):
+        name.append( w )
+        is_name = True
+      else:
+        if name:
+          names.append( name )
+          name = []
+        is_name = False
+    def filter_names( names ):
+      remove = [ 
+        "oppos", "commission", "garden", "\u2019", "road", "llc",
+        "department", "greensboro", "boulevard", "rm", "z-", "national", 
+        'drive', 'ridge', 'withstand', 'city', 'council', 
+      ]
+      months =        list( calendar.month_name[1:] )
+      months.extend(  list( calendar.month_abbr[1:] ) )
+      names_out = []
+      for name in names:
+        keep = True
+        for rword in remove:
+          for tok in name:
+            if rword in tok.lower():
+              keep = False
+            elif len( tok ) < 2:
+              keep = False
+        if keep:
+          for month in months:
+            for tok in name:
+              if month.lower() == tok.lower().strip():
+                keep = False
+          if 'LL' in name: keep = False
+        if (keep and not_these):
+          for person in not_these:
+            for tok in name:
+              if    person.first.lower() in name:
+                keep = False
+              elif  person.last.lower()  in name:
+                keep = False
+        if keep: names_out.append( name )
+        print( names_out )
+        """
+        Alright, new strategy. I need two passes. Get each name which leads with Mr. or Ms. or Mrs., 
+        filter out the staff names, 
+        then match on the previous entries. Trying to assemble complete names
+        """
+      return names_out
+
+    names = filter_names( names )
+    return names
+
   def _get_staff_names( self, text ):
     def sep_names( text ):
       sep = re.compile( r"\s*(?:,|;|\band\b)\s*" )
       names = sep.split( text )
-      for i, name in enumerate(names):
-        names[i] = name.strip()
+      names = [ name.strip(' .') for name in names if name.strip(' .') ]
       return names
     def list_staff( text ):
       sepd_names = []
-      for i, s in enumerate( sent_tokenize( text ) ):
-        if ("ommission members present were" in s):
-          s = s.split("ommission members present were")[1]
+      for s in sent_tokenize( text ):
+        if ("Commission members present were" in s):
+          s = s.split("Commission members present were")[1]
           sepd_names.extend( sep_names(s) )
-        if ("resent for City staff") in s:
+        if ("Present for City staff") in s:
           s = s.replace( 'Present for City staff were', '' )
           sepd_names.extend( sep_names(s) )
       return sepd_names
     # Need a specialized function for matching  these titles
+    staff = []
     for s in list_staff( text ):
+      parts = s.split(' ')
+      person = Person()
       if "Vice Chair" in s:
-        vc = Person( 
-          title = s.split()[0],
-          first = s.split()[1],
-          last = s.split()[2] )
-        print( vc )
+        person.title = "Vice Chair"
+        parts = parts[2:]
       elif "Chair" in s:
-        print( "Chair".ljust(12), s )
-
-    return []
+        person.title = "Chair"
+        parts = parts[1:]
+      elif ('(' in s) and (')' in s):
+        person.job = re.compile(r"\(([^)]*)\)").search( s ).group(1)
+        n_parts = []
+        for el in parts:
+          if not '(' in el:
+            n_parts.append( el )
+          else:
+            break
+        parts = n_parts
+      elif ('jr' in s.lower()) or ('sr' in s.lower()):
+        n_parts = []
+        for el in parts:
+          if not (('jr' in el.lower()) or ('sr' in el.lower())):
+            n_parts.append( el )
+          else:
+            person.prefix = el
+        parts = n_parts
+      person.first = parts[0]
+      person.last = parts[-1]
+      staff.append( person )
+    return staff
 
   def _get_vote( self, table, line_no, text, lines ):
     axn_match = self.patterns['vote_axn'].search( text )
@@ -184,11 +261,9 @@ class Docs:
       self._update_case( text, found_cases )
 
       if not self.cur_heading:    # Opening of the Meeting
-        self.meeting_opening = self.meeting_opening + text
-      if "opposition" in self.cur_heading.lower():
-        tup = (self.cur_case, self.cur_heading)
-        if tup not in self.ary:
-          self.ary.append( tup )
+        self.meeting_opening += text
+      elif 'oppos' in self.cur_heading.lower():
+        self.opposition_text += text
 
       if ('mentions' in self.fields) and found_cases:
         table = self._incr_mentions( table, found_cases )
@@ -196,11 +271,15 @@ class Docs:
         table = self._get_vote( table, line_no, text, lines )
 
       if line_no == (len(lines)-1):
-        # Housekeeping at the end of the file.
-        print( json.dumps( self._get_staff_names(self.meeting_opening) ) )
+        staff_names = self._get_staff_names( self.meeting_opening )
+        print(f"---- {filename} ----")
+        opp_names = self._get_names( self.opposition_text, not_these = staff_names )
 
+        # Housekeeping before next document.
         self.cur_heading = ""
+        self.context = ""
         self.staff_speakers = []
+        self.opposition_text = ""
         self.meeting_opening = ""
 
     return table
