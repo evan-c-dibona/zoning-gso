@@ -38,8 +38,8 @@ def run( args ):
       fields = [ 'mentions', 'vote', 'opponents' ]
     )
 
-    table = docs.scrape()
-    # print( json.dumps( table, indent = 2 ) )
+    table = docs.scrape_minutes()
+    #print( json.dumps( table, indent = 2 ) )
 
     #######################
     """ old code: 

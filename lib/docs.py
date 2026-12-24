@@ -12,13 +12,17 @@ import fitz
 import json
 import re
 
+def combine_if_new( ary, el ):
+  if not el in ary: ary.append( el )
+
 @dataclass
 class Person:
   first:  str = ""
   last:   str = ""
   title:  str = ""
-  prefix: str = ""
   job:    str = ""
+  prefix: str = ""
+  suffix: str = ""
 
 def pdfs( mdir ):
   # Minutes needs a fx'n to process and sort the filenames. 
@@ -41,8 +45,9 @@ class Docs:
     self.meeting_opening = ""
     # These bits of state need to be abstracted to account for
     # other document schemes being folded in. 
-    self.opposition_text = ""
+    self.opposition_lines = {}
     self.staff_speakers = []
+    self.bold_spans = []
 
     self.patterns = {
       'z_variants': [
@@ -126,66 +131,49 @@ class Docs:
 
     self._update_heading( text )
 
-    return None
-
-  def _get_names( self, text, not_these = [] ):
+  def _return_count( self, table, names, field ):
+    if self.cur_case:
+      table[ self.cur_case ][field] = len( names )
+    return table
+  def _get_opp_names( self, lines ):
+    # This works but the various subroutines need to be abstracted out. 
+    # Unified with _get_staff_names
+    # clean up names and persons variables
     names = []
-    tokens = word_tokenize( text )
-    tagged = pos_tag( tokens )
-    name = []
-    is_name = False
-    for t in tagged:
-      pos = t[1]
-      w = t[0]
-      if ('NNP' in pos):
-        name.append( w )
-        is_name = True
-      else:
-        if name:
-          names.append( name )
-          name = []
-        is_name = False
-    def filter_names( names ):
-      remove = [ 
-        "oppos", "commission", "garden", "\u2019", "road", "llc",
-        "department", "greensboro", "boulevard", "rm", "z-", "national", 
-        'drive', 'ridge', 'withstand', 'city', 'council', 
-      ]
-      months =        list( calendar.month_name[1:] )
-      months.extend(  list( calendar.month_abbr[1:] ) )
-      names_out = []
-      for name in names:
-        keep = True
-        for rword in remove:
-          for tok in name:
-            if rword in tok.lower():
-              keep = False
-            elif len( tok ) < 2:
-              keep = False
-        if keep:
-          for month in months:
-            for tok in name:
-              if month.lower() == tok.lower().strip():
-                keep = False
-          if 'LL' in name: keep = False
-        if (keep and not_these):
-          for person in not_these:
-            for tok in name:
-              if    person.first.lower() in name:
-                keep = False
-              elif  person.last.lower()  in name:
-                keep = False
-        if keep: names_out.append( name )
-        print( names_out )
-        """
-        Alright, new strategy. I need two passes. Get each name which leads with Mr. or Ms. or Mrs., 
-        filter out the staff names, 
-        then match on the previous entries. Trying to assemble complete names
-        """
-      return names_out
+    prefixes = [ 'Mr.', 'Mrs.', 'Ms.' ]
+    for span in self.bold_spans:
+      for line in lines:
+        if span in line: 
+          combine_if_new( names, span )
+    names = [ name for name in names if not "z-" in name.lower() ]
+    names = [ name for name in names if len(name.split()) > 4 ]
 
-    names = filter_names( names )
-    return names
+    persons = []
+    for name in names:
+      parts = [ part.strip() for part in name.split(",") ]
+      parts = [ part for part in parts if part ]
+      parts = [ part for part in parts if not part.isdigit() ]
+      parts.pop()
+
+      if 'and' in parts[0]:
+        n_parts = [ p.strip() for p in parts[0].split('and') ]
+        sec_first, surname = n_parts[-1].split()
+        persons.append(Person( first = n_parts[0], last = surname ))
+        persons.append(Person( first = sec_first,  last = surname ))
+      else:
+        person = Person()
+        for prefix in prefixes:
+          if prefix.lower() in parts[0].lower():
+            person.prefix = prefix
+            parts[0] = parts[0].removeprefix( prefix ).strip()
+        if len( parts ) > 1:
+          person.suffix = parts[1]
+
+        person.first  = parts[0].split()[0]
+        person.last   = parts[0].split()[-1]
+        persons.append( person )
+
+    return persons
 
   def _get_staff_names( self, text ):
     def sep_names( text ):
@@ -253,34 +241,59 @@ class Docs:
         self.cur_case = ""
     return table
 
-  def scrape( self ):
+  def _get_bold_spans( self, filename ):
+    doc = fitz.open( Config.data + '/minutes/' + filename )
+    for page_num, page in enumerate( doc, start = 1 ):
+      for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+          for span in line["spans"]:
+            text = span["text"].strip()
+            if not text:
+              continue
+            if bool( span['flags'] & 16 ) or "bold" in span['font'].lower():
+              self.bold_spans.append( text )
+
+  def scrape_minutes( self ):
     table = {}
+
     for filename, line_no, text, lines in self._iter_lines( self.minutes, 3 ):
       found_cases = self._found_case_nos( line_no, lines )
       table = self._add_row_if( table, found_cases )
       self._update_case( text, found_cases )
 
-      if not self.cur_heading:    # Opening of the Meeting
+      if line_no < 1: 
+        print( "-"*40 + "  " + filename + "  " + "-"*40 )
+
+      # Opening of the Meeting
+      if not self.cur_heading:
         self.meeting_opening += text
+        if not self.bold_spans:
+          self._get_bold_spans( filename )
       elif 'oppos' in self.cur_heading.lower():
-        self.opposition_text += text
+        if not self.cur_case in self.opposition_lines:
+          self.opposition_lines[self.cur_case] = []
+        self.opposition_lines[self.cur_case].append( text )
 
       if ('mentions' in self.fields) and found_cases:
         table = self._incr_mentions( table, found_cases )
       if "vote" in self.fields:
         table = self._get_vote( table, line_no, text, lines )
 
+      # Last line of document
       if line_no == (len(lines)-1):
-        staff_names = self._get_staff_names( self.meeting_opening )
-        print(f"---- {filename} ----")
-        opp_names = self._get_names( self.opposition_text, not_these = staff_names )
+        # I need to rewrite this to track per case. 
+        # opp_names = self._get_opp_names( self.opposition_lines )
+        #table = self._return_count( table, opp_names, "opponents" )
+        print( json.dumps( self.opposition_lines, indent = 2 ) )
+
 
         # Housekeeping before next document.
         self.cur_heading = ""
         self.context = ""
         self.staff_speakers = []
-        self.opposition_text = ""
+        self.opposition_lines = {}
         self.meeting_opening = ""
+        self.bold_spans = []
 
     return table
 
