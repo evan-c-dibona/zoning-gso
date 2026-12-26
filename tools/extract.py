@@ -39,7 +39,7 @@ def run( args ):
     )
 
     table = docs.scrape_minutes()
-    #print( json.dumps( table, indent = 2 ) )
+    print( json.dumps( table, indent = 2 ) )
 
     #######################
     """ old code: 
