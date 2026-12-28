@@ -9,10 +9,11 @@
 
     [Opposition]
 
+./plat extract   →  raw.json
+./plat clean     →  cases.csv
+./plat model     →  results.json   (reads dag + cases.csv)
+./plat test      →  checks on the results
+
 
 * See my [LinkedIn](https://www.linkedin.com/in/evan-dibona-ab9797447/) for the posts about this project. 
-
-
-    Inventory function
-    list of minutes documents, begin there
 

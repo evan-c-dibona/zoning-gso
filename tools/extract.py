@@ -34,7 +34,7 @@ def id_heading( text ):
 def run( args ):
 
     docs = Docs( 
-      minutes = Config.data + '/minutes', 
+      minutes = Config.testdata + '/minutes', 
       fields = [ 'mentions', 'vote', 'opponents' ]
     )
 

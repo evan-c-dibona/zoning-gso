@@ -154,6 +154,7 @@ class Docs:
           if zc:
             self.cur_case = zc
         if zr:
+          print( ">>> ZONING REQUEST!!!", zc )
           self.cur_case = zc
       if pc:
         if reg:
@@ -167,7 +168,11 @@ class Docs:
     for span in self.bold_spans:
       if span in line: 
         combine_if_new( names, span )
-    names = [ name for name in names if not "z-" in name.lower() ]
+    exclude = ("z-", "staff", "district")
+    names = [
+      name for name in names
+      if not any( ex in name.lower() for ex in exclude )
+    ]
     names = [ name for name in names if len(name.split()) > 4 ]
     persons = []
     for name in names:
@@ -249,12 +254,13 @@ class Docs:
     if self.patterns['vote_axn'].search( text ):
       preceeding = " ".join( lines[line_no-5:line_no] )
       if not self.patterns['grant_contin'].search( preceeding ):
-        vote_match = re.compile(r"(\d+)\s*-\s*(\d+)").search( text )
-        yays = int( vote_match.group(1) )
-        nays = int( vote_match.group(2) )
-        table[ self.cur_case ]['vote'] = (
-          yays, nays, yays/(yays + nays)
-        )
+        vote_match = re.compile(r"(\d+)\s*[\-\u2010-\u2015]\s*(\d+)").search( text )
+        if vote_match:
+          yays = int( vote_match.group(1) )
+          nays = int( vote_match.group(2) )
+          table[ self.cur_case ]['vote'] = (
+            yays, nays, yays/(yays + nays)
+          )
     return table
 
   def _get_bold_spans( self, filename ):
@@ -273,13 +279,17 @@ class Docs:
     table = {}
 
     for filename, text, line_no, lines in self._iter_lines( self.minutes, 3 ):
-      #if line_no == 0: print( f"------  {filename}  -----" )
+      if line_no == 0: print( f"------  {filename}  -----" )
       found_cases = self._found_case_nos( line_no, lines )
       self.case_stack.extend( found_cases )
       table = self._add_row_if( table, found_cases )
       self._update_heading( text )
       self._update_cur_case( text )
 
+      if self.cur_heading: print( "\t\t", self.cur_heading, self.cur_case )
+      ##
+      ## THE HEADING ISN'T PROPERLY RESETTING AT THE INITIATION OF A ZONING START
+      ##
 
       # Opening of the Meeting
       if not self.cur_heading:
