@@ -5,6 +5,7 @@ from nltk.tokenize import word_tokenize
 from dataclasses import dataclass
 from dataclasses import asdict
 from lib.config import Config
+from datetime import datetime
 from pathlib import Path
 import calendar
 import time
@@ -24,12 +25,35 @@ class Person:
   prefix: str = ""
   suffix: str = ""
 
-def pdfs( mdir ):
-  # Minutes needs a fx'n to process and sort the filenames. 
-  # The names must be stripped of excess text, sorted by the date,
-  paths = sorted( Path( mdir ).glob( '*.pdf' ) )
-  pdfs = [ str(p) for p in paths ]
-  return pdfs
+def minutes_filed_date( path ):
+  name = Path( path ).stem
+  # YYYY-MM-DD
+  date_m = re.search( r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)", name )
+  if date_m:
+    y, m, d = map( int, date_m.groups() )
+    return datetime( y, m, d )
+  # YYYYMMDD
+  date_m = re.search( r"(?<!\d)(\d{4})(\d{2})(\d{2})(?!\d)", name )
+  if date_m:
+    y, m, d = map( int, date_m.groups() )
+    return datetime( y, m, d )
+  # MM-DD-YY
+  date_m = re.search( r"(?<!\d)(\d{2})-(\d{2})-(\d{2})(?!\d)", name )
+  if date_m:
+    m, d, yy = map( int, date_m.groups() )
+    return datetime( 2000 + yy, m, d )
+
+  raise ValueError( f"No date found in this filename: {name}" )
+
+
+
+def pdfs( fdir ):
+  paths = [ str(p) for p in Path( fdir ).glob( '*.pdf' ) ]
+  if 'minutes' in fdir:
+    paths = sorted( paths, key = minutes_filed_date )
+  else:
+    paths = sorted( paths )
+  return paths
 
 class Docs:
   def __init__( self, agendas = None, minutes = None, reports = None, \
@@ -76,7 +100,7 @@ class Docs:
         for page in doc:
           lines.extend( page.get_text().split('\n')[skip:] )
         for line_no, line in enumerate( lines ):
-          yield Path( path ).name, line, line_no, lines
+          yield Path( path ), line, line_no, lines
 
   def _found_case_nos( self, line_no, lines ):
     tl = lines[line_no]
@@ -154,7 +178,6 @@ class Docs:
           if zc:
             self.cur_case = zc
         if zr:
-          print( ">>> ZONING REQUEST!!!", zc )
           self.cur_case = zc
       if pc:
         if reg:
@@ -263,39 +286,34 @@ class Docs:
           )
     return table
 
-  def _get_bold_spans( self, filename ):
-    doc = fitz.open( Config.data + '/minutes/' + filename )
-    for page_num, page in enumerate( doc, start = 1 ):
-      for block in page.get_text("dict")["blocks"]:
-        for line in block.get("lines", []):
-          for span in line["spans"]:
-            text = span["text"].strip()
-            if not text:
-              continue
-            if bool( span['flags'] & 16 ) or "bold" in span['font'].lower():
-              self.bold_spans.append( text )
+  def _get_bold_spans( self, path ):
+    with fitz.open( path ) as doc:
+      for page_num, page in enumerate( doc, start = 1 ):
+        for block in page.get_text("dict")["blocks"]:
+          for line in block.get("lines", []):
+            for span in line["spans"]:
+              text = span["text"].strip()
+              if not text:
+                continue
+              if bool( span['flags'] & 16 ) or "bold" in span['font'].lower():
+                self.bold_spans.append( text )
 
   def scrape_minutes( self ):
     table = {}
 
-    for filename, text, line_no, lines in self._iter_lines( self.minutes, 3 ):
-      if line_no == 0: print( f"------  {filename}  -----" )
+    for fpath, text, line_no, lines in self._iter_lines( self.minutes, 3 ):
+      if line_no == 0: print( f"------  {fpath}  -----" )
       found_cases = self._found_case_nos( line_no, lines )
       self.case_stack.extend( found_cases )
       table = self._add_row_if( table, found_cases )
       self._update_heading( text )
       self._update_cur_case( text )
 
-      if self.cur_heading: print( "\t\t", self.cur_heading, self.cur_case )
-      ##
-      ## THE HEADING ISN'T PROPERLY RESETTING AT THE INITIATION OF A ZONING START
-      ##
-
       # Opening of the Meeting
       if not self.cur_heading:
         self.meeting_opening += text
         if not self.bold_spans:
-          self._get_bold_spans( filename )
+          self._get_bold_spans( fpath )
 
       if "opponents" in self.fields:
         if ('oppos' in self.cur_heading.lower()) and self.cur_case:

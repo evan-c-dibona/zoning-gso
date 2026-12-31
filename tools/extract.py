@@ -1,6 +1,6 @@
 # tools/extract.py
 from lib.config import Config
-from lib.docs import Docs 
+from lib.docs import Docs
 from pathlib import Path
 import json
 import fitz
@@ -34,12 +34,12 @@ def id_heading( text ):
 def run( args ):
 
     docs = Docs( 
-      minutes = Config.testdata + '/minutes', 
+      minutes = Config.data + '/minutes', 
       fields = [ 'mentions', 'vote', 'opponents' ]
     )
 
     table = docs.scrape_minutes()
-    print( json.dumps( table, indent = 2 ) )
+    #print( json.dumps( table, indent = 2 ) )
 
     #######################
     """ old code: 

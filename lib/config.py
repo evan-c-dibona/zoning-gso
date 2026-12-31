@@ -3,9 +3,9 @@
 from pathlib import Path
 
 class Config:
-  project =   str( Path(__file__).resolve().parent.parent             )
-  data =      str( Path("~/data").expanduser().resolve()   )
-  testdata =  str( Path("~/data/small-test").expanduser().resolve()   )
+  project =   str( Path(__file__).resolve().parent.parent           )
+  #data =      str( Path("~/data").expanduser().resolve()            )
+  data=       str( Path("~/data/small-test").expanduser().resolve() )
   headings = {
     "ACKNOWLEDGEMENT OF ABSENCES":          'section',
     "APPROVAL OF MEETING MINUTES":          'section',
